@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tethered</title>
+<meta name="claude:search" content="An arcade game where you slide a spring to bounce balls that duplicate while falling arrows pop them. Hand-drawn ballpoint on notepaper look, with power-ups and arrow storms. Aim shots, build combos and cash in balls for points. A bouncing-ball survival game.">
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f3f0d8;--ink:#1f2a8a;--red:#c4302b;--green:#17794a;--gold:#a86b00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#151a35;--ink:#cdd5ff;--red:#ff7a70;--green:#5fd79a;--gold:#ffc54d;color-scheme:dark}}
+:root[data-theme=dark]{--paper:#151a35;--ink:#cdd5ff;--red:#ff7a70;--green:#5fd79a;--gold:#ffc54d;color-scheme:dark}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--paper);color:var(--ink);display:grid;place-items:center;font-family:Kalam,cursive}
+canvas{touch-action:none;display:block;border-inline:2px solid var(--ink)}
+#fr{position:fixed;inset:0;background:var(--paper);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;padding:20px;text-align:center;font-size:18px}
+#fr[hidden]{display:none}#fr input,#fr button{font:700 18px Kalam,cursive;width:min(260px,80vw);padding:8px;background:var(--paper);color:var(--ink);border:2px solid var(--ink);box-sizing:border-box}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Tethered game. Drag or use left and right arrow keys to move the spring. Press space to start or pause."></canvas>
+<div id="fr" hidden></div>
+<script>
+const API='https://cbliypukkrmbdslxdpji.supabase.co/rest/v1/rpc/momo_',KEY='sb_publishable_96g6icyd31chOFgp1uN9Ow_sx68LMmI';
+const fr=document.getElementById('fr');let me=null,turn=null;
+try{me=JSON.parse(localStorage.getItem('momo'))}catch(e){}
+async function rpc(n,body){const res=await fetch(API+n,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const d=await res.json();if(!res.ok)throw Error(d.message||'Something went wrong');return d}
+function panel(lines,fields=[],buttons=[]){fr.hidden=false;fr.textContent='';const inp={};
+ const add=(tag,t)=>{const e=document.createElement(tag);e.textContent=t||'';fr.append(e);return e};
+ lines.forEach(t=>add('div',t));
+ fields.forEach(([k,h,max])=>{inp[k]=add('input');inp[k].placeholder=h;inp[k].maxLength=max});
+ const err=add('div');
+ [...buttons,['Close',()=>fr.hidden=true]].forEach(([t,f])=>{const b=add('button',t);b.onclick=async()=>{b.disabled=true;err.textContent='';
+  try{await f(inp)}catch(e){err.textContent=e instanceof TypeError||/fetch/i.test(e.message)?'Can\u2019t connect here. Open the hosted link in your browser.':e.message}b.disabled=false}})}
+function save(d){me=d;try{localStorage.setItem('momo',JSON.stringify(d))}catch(e){}}
+async function travels(){
+ if(!me){panel(['Momo travels','Share one Momo with a friend.'],[['n','Your nickname',16],['c','Friend\u2019s code (optional)',8]],
+  [['Start or join',async i=>{const c=i.c.value.trim();save(await rpc(c?'join':'create',c?{p_code:c,p_name:i.n.value}:{p_name:i.n.value}));await travels()}]]);return}
+ panel(['Looking for Momo\u2026']);
+ let d;try{d=await rpc('state',{p_code:me.code,p_key:me.key})}catch(e){panel(['Could not reach Momo.'],[],[['Try again',travels]]);return}
+ if(!d.friend){panel(['Send this code to your friend:',me.code],[],[['Check again',travels]]);return}
+ const lines=['You and '+d.friend,'Days together: '+d.days];
+ if(d.note)lines.push((d.mine?d.friend+' wrote: ':'You wrote: ')+d.note);
+ if(!d.mine){panel([...lines,'Momo is with '+d.friend+'.'],[],[['Check again',travels]]);return}
+ const goal=d.status==='rescue'?30:45;
+ lines.push(d.status==='rescue'?'Momo needs a rescue!':d.status==='lost'?'Momo got lost. Start again together.':'Momo is with you.');
+ panel([...lines,'Keep Momo safe for '+goal+' seconds.'],[],[['Play my turn',()=>{fr.hidden=true;state='start';start();turn={goal,done:false}}]]);
+}
+function finish(){const kept=S.momoT>=turn.goal;
+ panel([kept?'Momo made it!':'Momo didn\u2019t make it this time.','Add a short note for your friend.'],[['t','Your note',120]],
+  [['Send Momo',async i=>{await rpc('send',{p_code:me.code,p_key:me.key,p_note:i.t.value,p_kept:kept});turn=null;await travels()}]])}
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const W=360,H=620,SY=545,G=700,MAX=30;
+let S,state='start',best=0,keys={},col={},ac;
+try{best=+localStorage.getItem('best')||0}catch(e){}
+function fit(){const k=Math.min(innerWidth/W,(document.body.clientHeight)/H),d=devicePixelRatio||1;
+cv.style.width=W*k+'px';cv.style.height=H*k+'px';cv.width=W*k*d;cv.height=H*k*d;g.setTransform(k*d,0,0,k*d,0,0)}
+addEventListener('resize',fit);fit();
+function beep(f,t=.07){if(!ac)return;const o=ac.createOscillator(),v=ac.createGain();o.frequency.value=f;v.gain.setValueAtTime(.05,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+t)}
+function reset(){S={x:180,tx:180,balls:[{x:180,y:330,vx:20,vy:0,pip:true},{x:90,y:240,vx:35,vy:0},{x:270,y:150,vx:-35,vy:0}],arrows:[],gifts:[],bits:[],score:0,t:0,next:1,gift:7,wide:0,shield:0,slow:0,squash:0,msg:'',msgT:0,storm:0,wave:1,peak:3,combo:0,slowmo:0,momoT:0,boost:0,cool:0,home:[],sad:0,sadX:0,sub:'',last:false}}
+reset();
+function say(m){S.sub='';S.msg=m;S.msgT=1.6}
+function burst(x,y,c){for(let i=0;i<8;i++)S.bits.push({x,y,vx:Math.cos(i*.785)*90,vy:Math.sin(i*.785)*90,l:.4,c})}
+function start(){if(state!=='pause')turn=null;try{ac=ac||new AudioContext()}catch(e){}if(state!=='pause')reset();state='play'}
+const mult=()=>1+Math.min(4,S.combo/5|0);
+const bonus=()=>5*S.balls.length*(S.balls.length-1)*mult();
+function cash(){if(state!=='play'||S.balls.length<3)return;const p=bonus();S.score+=p;
+ const keep=S.balls.find(b=>b.pip)||S.balls.reduce((a,b)=>b.y<a.y?b:a);for(const b of S.balls)if(b!==keep)S.home.push({x:b.x,y:b.y,gold:b.gold,t:0});
+ S.balls=[keep];S.last=false;say('Bye! +'+p);beep(660,.25)}
+function ignite(b){b.fire=true;b.vy=-800;S.boost=0;beep(720,.18);burst(b.x,b.y,'gold')}
+function boost(){if(state!=='play'||S.cool>0)return;S.cool=.6;
+ const b=S.balls.find(b=>b.vy<0&&b.happy>.52&&!b.fire);if(b)ignite(b);else S.boost=.22}
+function update(dt){
+ S.boost=Math.max(0,S.boost-dt);S.cool=Math.max(0,S.cool-dt);
+ if(S.slowmo>0){S.slowmo-=dt;dt*=.45}
+ const before=S.balls.length;
+ S.squash=Math.max(0,S.squash-dt*5);S.msgT-=dt;
+ for(const k of['wide','shield','slow'])S[k]=Math.max(0,S[k]-dt);
+ if(keys.ArrowLeft)S.tx-=420*dt;if(keys.ArrowRight)S.tx+=420*dt;
+ const half=S.wide?68:40;
+ S.tx=Math.max(half,Math.min(W-half,S.tx));S.x+=(S.tx-S.x)*Math.min(1,dt*20);
+ S.t+=dt;
+ const wave=1+Math.floor(S.t/20);
+ if(wave>S.wave){S.wave=wave;if(wave%3===0){S.storm=5;say('Arrow storm!')}else say(wave===2?'Angled arrows!':'Wave '+wave);if(S.balls.some(b=>b.pip)){S.score+=100;S.sub='Momo is safe +100'}}
+ S.storm=Math.max(0,S.storm-dt);
+ const slow=S.slow?.5:1;
+ const born=[];
+ for(const b of S.balls){
+  b.vy+=G*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;
+  if(b.x<7||b.x>W-7){b.x=Math.max(7,Math.min(W-7,b.x));b.vx*=-1}
+  if(b.vy>0&&b.y>SY-7&&b.y<SY+16&&Math.abs(b.x-S.x)<half+6){
+   const off=(b.x-S.x)/half;
+   b.y=SY-7;b.vy=-715;b.vx=off*230;
+   S.squash=1;b.happy=.6;b.fire=false;S.combo++;S.score+=10*mult();beep(300+S.balls.length*15);
+   const up=b.vy;if(S.boost>0)ignite(b);
+   if(S.last){S.last=false;say('Saved! Three balls');for(const v of[-130,130])born.push({x:b.x,y:b.y,vx:v,vy:-675});}
+   else if(S.balls.length+born.length<MAX)born.push({x:b.x,y:b.y,vx:-b.vx||60,vy:up*.88,gold:Math.random()<.1});
+   else S.score+=20;
+  }
+  if(b.y>H+10)b.dead=true;
+ }
+ S.balls.push(...born);
+ S.next-=dt;
+ if(S.next<=0){
+  S.next=(S.storm?.18:Math.max(.28,1.3-S.wave*.1-S.balls.length*.02))*(S.slow?2:1);
+  const aim=S.balls.length&&Math.random()<.25?S.balls[Math.random()*S.balls.length|0].x:20+Math.random()*320;
+  const v=Math.min(360,170+S.wave*18),vx=S.wave>1&&Math.random()<.35?(Math.random()<.5?-1:1)*(50+Math.random()*60):0;S.arrows.push({x:aim-vx*.5,y:-v*.5,v,vx});
+ }
+ for(const a of S.arrows){
+  a.y+=a.v*slow*dt;a.x+=a.vx*slow*dt;if(a.y>0&&((a.x<5&&a.vx<0)||(a.x>W-5&&a.vx>0)))a.vx*=-1;
+  for(const b of S.balls)if(!a.dead&&!b.dead&&Math.abs(a.x-b.x)<10&&b.y>a.y-26&&b.y<a.y+8){
+   a.dead=true;
+   if(b.fire){S.score+=25*mult();burst(a.x,a.y,'gold');beep(520,.1)}else if(S.shield)S.score+=15;else{b.dead=true;S.combo=0;S.sad=1.2;S.sadX=b.x;burst(b.x,b.y,'red');beep(110,.15)}
+  }
+ }
+ S.gift-=dt;
+ if(S.gift<=0){S.gift=8+Math.random()*5;S.gifts.push({x:30+Math.random()*300,y:-20,k:['wide','shield','slow'][Math.random()*3|0]})}
+ for(const p of S.gifts){
+  p.y+=85*dt;
+  if(Math.abs(p.y-SY)<14&&Math.abs(p.x-S.x)<half+12){p.dead=true;S[p.k]=7;say({wide:'Wide spring!',shield:'Shield!',slow:'Slow arrows!'}[p.k]);beep(880,.2)}
+ }
+ for(const b of S.balls)if(!b.dead&&b.gold)S.score+=Math.random()<dt*5?1:0;
+ for(const p of S.bits){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt}
+ if(S.balls.some(b=>b.pip&&!b.dead))S.momoT=S.t;
+ if(turn&&!turn.done&&S.momoT>=turn.goal){turn.done=true;say('Momo can travel!')}
+ const lostPip=S.balls.some(b=>b.pip&&b.dead);
+ S.sad=Math.max(0,S.sad-dt);for(const b of S.balls)b.happy=Math.max(0,(b.happy||0)-dt);
+ for(const h of S.home){h.t+=dt;h.y-=110*dt}S.home=S.home.filter(h=>h.t<1.8);
+ S.balls=S.balls.filter(b=>!b.dead);S.arrows=S.arrows.filter(a=>!a.dead&&a.y<H+30);
+ S.gifts=S.gifts.filter(p=>!p.dead&&p.y<H+20);S.bits=S.bits.filter(p=>p.l>0);
+ S.peak=Math.max(S.peak,S.balls.length);
+ if(before>1&&S.balls.length===1){S.last=true;S.slowmo=1.2;say('Last ball!')}
+ if(lostPip){say('Oh no, Momo!');S.sad=1.6}
+ if(!S.balls.length){state='over';if(turn)finish();if(S.score>best){best=S.score;try{localStorage.setItem('best',best)}catch(e){}}}
+}
+function text(t,x,y,size=18,align='center',c=col.ink){g.fillStyle=c;g.font=`700 ${size}px Kalam,cursive`;g.textAlign=align;g.fillText(t,x,y)}
+function line(p){g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.stroke()}
+function circle(x,y,r,fill){g.beginPath();g.arc(x,y,r,0,7);fill?g.fill():g.stroke()}
+function face(b,mood,look=0){
+ g.fillStyle=b.gold?col.gold:col.ink;circle(b.x,b.y,9,1);
+ g.fillStyle=g.strokeStyle=col.paper;g.lineWidth=1.3;
+ const r=mood==='scared'?2.1:1.4;for(const d of[-3.2,3.2])circle(b.x+d+look,b.y-2,r,1);
+ g.beginPath();
+ if(mood==='scared')g.arc(b.x,b.y+4,2,0,7);
+ else if(mood==='sad')g.arc(b.x,b.y+6.5,3,3.6,5.8);
+ else g.arc(b.x,b.y+1.5,mood==='happy'?4:3,.4,2.74);
+ g.stroke();
+ if(b.pip){g.fillStyle=col.red;for(const d of[-1,1]){g.beginPath();g.moveTo(b.x,b.y-10);g.lineTo(b.x+d*7,b.y-14);g.lineTo(b.x+d*7,b.y-6);g.fill()}}
+}
+function menu(){
+ if(state==='help'){text('How to play',180,90,32);
+  ['Keep Momo (red bow) safe.','Drag to move the spring.','Hit with the edge to aim.','Dodge arrows to build a combo.','Swipe up as a ball lands','to boost it and smash arrows.','Tap Send (or C) to save balls.','Grab W, S and T power-ups.'].forEach((r,i)=>text(r,180,150+i*38));
+  text('Tap to go back',180,520,22,'center',col.red);return}
+ text('Tethered',180,120,48);text('Keep Momo safe',180,155,20,'center',col.green);
+ const j=Math.abs(Math.sin(performance.now()/400));
+ face({x:180,y:306-j*80,pip:true},j>.5?'happy':'calm');
+ g.strokeStyle=col.ink;g.lineWidth=7;line([[140,320],[220,320]]);
+ g.lineWidth=3;line([0,1,2,3,4,5,6].map(i=>[i%2?198:162,320+i*7]));
+ g.strokeStyle=col.red;g.strokeRect(100,386,160,54);text('Play',180,423,28,'center',col.red);
+ g.strokeStyle=col.ink;g.strokeRect(100,456,160,44);text('How to play',180,485,20);
+ g.strokeStyle=col.green;g.strokeRect(100,516,160,44);text('Momo travels',180,545,20,'center',col.green);
+ text('Best score: '+best,180,592,18,'center',col.gold);
+}
+const CARD=500;
+function card(){g.strokeStyle=col.red;g.lineWidth=4;g.strokeRect(24,70,312,410);
+ text('For you, my friend',180,125,28);
+ g.save();g.translate(180,205);g.scale(4,4);face({x:0,y:0,pip:true},'happy');g.restore();
+ text('I kept Momo safe',180,300,22);text('for '+Math.floor(S.momoT)+' seconds',180,330,22);
+ text('Score '+S.score,180,375,28,'center',col.gold);
+ text('You make my days bounce.',180,435,20,'center',col.green);
+}
+function saveCard(){const k=cv.width/W,c=document.createElement('canvas');c.width=324*k;c.height=422*k;
+ c.getContext('2d').drawImage(cv,18*k,64*k,324*k,422*k,0,0,c.width,c.height);
+ c.toBlob(async b=>{const f=new File([b],'momo-card.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click()})}
+function draw(){
+ const css=getComputedStyle(document.documentElement);
+ for(const k of['paper','ink','red','green','gold'])col[k]=css.getPropertyValue('--'+k);
+ g.fillStyle=col.paper;g.fillRect(0,0,W,H);
+ g.lineCap=g.lineJoin='round';g.lineWidth=3;
+ if(state==='start'||state==='help'){menu();return}
+ if(state==='card'){card();g.strokeStyle=col.red;g.strokeRect(100,500,160,44);text('Send card',180,529,20,'center',col.red);g.strokeStyle=col.ink;g.strokeRect(100,556,160,44);text('Back',180,585,20);return}
+ g.strokeStyle=col.red;for(const a of S.arrows){if(a.y<0){text('!',Math.max(8,Math.min(W-8,a.x-a.vx*a.y/a.v)),98,22,'center',col.red);continue}g.save();g.translate(a.x,a.y);g.rotate(-Math.atan2(a.vx,a.v));line([[0,-24],[0,0]]);line([[-7,-8],[0,0],[7,-8]]);g.restore()}
+ for(const b of S.balls){const scared=!S.shield&&!b.fire&&S.arrows.some(a=>a.y>0&&a.y<b.y&&b.y-a.y<110&&Math.abs(a.x-b.x)<28);
+  face(b,scared?'scared':S.sad?'sad':b.happy?'happy':'calm',S.sad?Math.sign(S.sadX-b.x)*1.2:0);
+  if(b.fire){g.strokeStyle=col.red;g.lineWidth=2.5;circle(b.x,b.y,12);const d=b.vy<0?1:-1;for(const x of[-6,0,6])line([[b.x+x,b.y+d*13],[b.x+x*.5,b.y+d*(x?20:26)]])}
+  if(S.shield){g.strokeStyle=col.green;g.lineWidth=1.5;circle(b.x,b.y,13)}}
+ for(const h of S.home){g.globalAlpha=Math.max(0,1-h.t/1.8);face(h,'happy');g.strokeStyle=col.ink;g.lineWidth=2;line([[h.x+9,h.y],[h.x+15,h.y-7+Math.sin(h.t*14)*4]]);g.globalAlpha=1}
+ g.lineWidth=2.5;
+ for(const p of S.gifts){g.strokeStyle=col.green;circle(p.x,p.y,14);text({wide:'W',shield:'S',slow:'T'}[p.k],p.x,p.y+6,17,'center',col.green)}
+ const half=S.wide?68:40,top=SY+S.squash*10;
+ g.strokeStyle=col.ink;g.lineWidth=7;line([[S.x-half,top],[S.x+half,top]]);
+ g.lineWidth=3;const coil=[];for(let i=0;i<=8;i++)coil.push([S.x+(i%2?18:-18),top+i*(SY+50-top)/8]);line(coil);
+ for(const p of S.bits){g.fillStyle=col[p.c];circle(p.x,p.y,2.5,1)}
+ text('Score '+S.score,12,28,20,'left');text('Balls '+S.balls.length,W-12,28,20,'right');
+ const on=['wide','shield','slow'].filter(k=>S[k]).map(k=>k+' '+Math.ceil(S[k])+'s').join('   ');
+ text(on,180,88,15,'center',col.green);
+ if(mult()>1)text('Combo x'+mult(),12,54,18,'left',col.gold);
+ if(state==='play'&&S.balls.length>=3){g.strokeStyle=col.gold;g.lineWidth=2;g.strokeRect(242,40,106,32);text('Send +'+bonus(),295,62,16,'center',col.gold)}
+ if(S.msgT>0&&state==='play'){text(S.msg,180,200,30);text(S.sub,180,228,17,'center',col.green)}
+ if(state!=='play'){
+  g.globalAlpha=.92;g.fillStyle=col.paper;g.fillRect(16,140,328,360);g.globalAlpha=1;
+  text(state==='over'?'All balls blasted':'Paused',180,200,32);
+  if(state==='over')['Score '+S.score,'Most balls at once: '+S.peak,'Best score: '+best].forEach((r,i)=>text(r,180,254+i*32));
+  if(state==='over'){if(S.score>=CARD){g.strokeStyle=col.gold;g.lineWidth=2.5;g.strokeRect(100,336,160,38);text('Get friend card',180,361,18,'center',col.gold)}else text('Score '+CARD+' to earn a card',180,361,17,'center',col.gold)}
+  text(state==='pause'?'Tap to resume':'Tap to play again',180,400,22,'center',col.red);
+  g.strokeStyle=col.ink;g.lineWidth=2.5;g.strokeRect(100,436,160,44);text('Home page',180,465,20);
+ }
+}
+let last=0,overAt=0;
+function loop(t){const dt=Math.min(.03,(t-last)/1000||0);last=t;if(state==='play'){update(dt);if(state==='over')overAt=t}draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function point(e){const r=cv.getBoundingClientRect();S.tx=(e.clientX-r.left)*W/r.width}
+let ay=0,at=0;
+cv.addEventListener('pointerdown',e=>{ay=e.clientY;at=e.timeStamp;
+if(state==='play'&&(!e.isPrimary||e.pointerType==='mouse'))boost();
+if(!e.isPrimary)return;if(state!=='play'){if(performance.now()-overAt<700)return;
+const q=cv.getBoundingClientRect(),x=(e.clientX-q.left)*W/q.width,y=(e.clientY-q.top)*H/q.height,hit=(a,b)=>x>100&&x<260&&y>a&&y<b;
+if(state==='help')state='start';
+else if(state==='card'){if(hit(500,544))saveCard();else if(hit(556,600))state='over'}
+else if(state==='over'&&S.score>=CARD&&hit(336,374))state='card';
+else if(state==='start'){if(hit(386,440))start();else if(hit(456,500))state='help';else if(hit(516,560))setTimeout(travels,50)}
+else if(hit(436,480)){reset();state='start'}else start();
+return}
+else{const q=cv.getBoundingClientRect(),x=(e.clientX-q.left)*W/q.width,y=(e.clientY-q.top)*H/q.height;
+if(S.balls.length>=3&&x>236&&y>34&&y<78){cash();return}}point(e)});
+cv.addEventListener('pointermove',e=>{if(state!=='play'||!e.isPrimary)return;point(e);
+if(e.pointerType!=='mouse'){if(ay-e.clientY>30){boost();ay=e.clientY}if(e.timeStamp-at>150||e.clientY>ay){ay=e.clientY;at=e.timeStamp}}});
+addEventListener('keydown',e=>{if(!fr.hidden)return;keys[e.key]=true;if(e.key===' '){e.preventDefault();if(state==='play')state='pause';else if(performance.now()-overAt>=700)start()}if(e.key==='c'||e.key==='C')cash();if(e.key==='ArrowUp'&&!e.repeat){e.preventDefault();boost()}});
+addEventListener('keyup',e=>keys[e.key]=false);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')state='pause'});
+</script>
+</body>
+</html>
