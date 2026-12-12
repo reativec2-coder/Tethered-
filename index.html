@@ -36,16 +36,18 @@ function panel(lines,fields=[],buttons=[]){fr.hidden=false;fr.textContent='';con
 function save(d){me=d;try{localStorage.setItem('momo',JSON.stringify(d))}catch(e){}}
 async function travels(){
  if(!me){panel(['Momo travels','Share one Momo with a friend.'],[['n','Your nickname',16],['c','Friend\u2019s code (optional)',8]],
-  [['Start or join',async i=>{const c=i.c.value.trim();save(await rpc(c?'join':'create',c?{p_code:c,p_name:i.n.value}:{p_name:i.n.value}));await travels()}]]);return}
+  [['Start or join',async i=>{const c=i.c.value.trim();save({...await rpc(c?'join':'create',c?{p_code:c,p_name:i.n.value}:{p_name:i.n.value}),name:i.n.value.trim()});await travels()}]]);return}
  panel(['Looking for Momo\u2026']);
  let d;try{d=await rpc('state',{p_code:me.code,p_key:me.key})}catch(e){panel(['Could not reach Momo.'],[],[['Try again',travels]]);return}
  if(!d.friend){panel(['Send this code to your friend:',me.code],[],[['Check again',travels]]);return}
+ let c=null;try{c=await rpc('card_get',{p_code:me.code,p_key:me.key})}catch(e){}
+ const extra=c?[['See '+d.friend+'\u2019s card',()=>{{const show=()=>openCard({...c,from:d.friend});if(me.name)show();else panel(['What is your nickname?'],[['n','Your nickname',16]],[['Open card',i=>{const name=i.n.value.trim();if(!name)throw Error('Type your nickname');save({...me,name});show()}]])}}]]:[];
  const lines=['You and '+d.friend,'Days together: '+d.days];
  if(d.note)lines.push((d.mine?d.friend+' wrote: ':'You wrote: ')+d.note);
- if(!d.mine){panel([...lines,'Momo is with '+d.friend+'.'],[],[['Check again',travels]]);return}
+ if(!d.mine){panel([...lines,'Momo is with '+d.friend+'.'],[],[...extra,['Check again',travels]]);return}
  const goal=d.status==='rescue'?30:45;
  lines.push(d.status==='rescue'?'Momo needs a rescue!':d.status==='lost'?'Momo got lost. Start again together.':'Momo is with you.');
- panel([...lines,'Keep Momo safe for '+goal+' seconds.'],[],[['Play my turn',()=>{fr.hidden=true;state='start';start();turn={goal,done:false}}]]);
+ panel([...lines,'Keep Momo safe for '+goal+' seconds.'],[],[['Play my turn',()=>{fr.hidden=true;state='start';start();turn={goal,done:false}}],...extra]);
 }
 function finish(){const kept=S.momoT>=turn.goal;
  panel([kept?'Momo made it!':'Momo didn\u2019t make it this time.','Add a short note for your friend.'],[['t','Your note',120]],
@@ -62,7 +64,7 @@ function reset(){S={x:180,tx:180,balls:[{x:180,y:330,vx:20,vy:0,pip:true},{x:90,
 reset();
 function say(m){S.sub='';S.msg=m;S.msgT=1.6}
 function burst(x,y,c){for(let i=0;i<8;i++)S.bits.push({x,y,vx:Math.cos(i*.785)*90,vy:Math.sin(i*.785)*90,l:.4,c})}
-function start(){if(state!=='pause')turn=null;try{ac=ac||new AudioContext()}catch(e){}if(state!=='pause')reset();state='play'}
+function start(){if(state!=='pause')turn=null;try{ac=ac||new AudioContext()}catch(e){}if(state!=='pause'){reset();if(GIFTS[gift]){GIFTS[gift][1]();S.tag=me&&me.name;say('Friend gift!');S.sub=GIFTS[gift][0];gift=null;try{localStorage.removeItem('gift')}catch(e){}}}state='play'}
 const mult=()=>1+Math.min(4,S.combo/5|0);
 const bonus=()=>5*S.balls.length*(S.balls.length-1)*mult();
 function cash(){if(state!=='play'||S.balls.length<3)return;const p=bonus();S.score+=p;
@@ -71,7 +73,10 @@ function cash(){if(state!=='play'||S.balls.length<3)return;const p=bonus();S.sco
 function ignite(b){b.fire=true;b.vy=-800;S.boost=0;beep(720,.18);burst(b.x,b.y,'gold')}
 function boost(){if(state!=='play'||S.cool>0)return;S.cool=.6;
  const b=S.balls.find(b=>b.vy<0&&b.happy>.52&&!b.fire);if(b)ignite(b);else S.boost=.22}
+const HINTS=['Drag to move the spring','Hit with the edge to aim','Dodge arrows to build a combo','Swipe up as a ball lands','With 3 balls, tap Send to score','Grab W, S and T power-ups'];
+let teach=true;try{teach=!localStorage.getItem('taught')}catch(e){}
 function update(dt){
+ if(teach){S.hint=(S.hint||0)+dt;if(S.hint>=HINTS.length*6){teach=false;try{localStorage.setItem('taught','1')}catch(e){}}}
  S.boost=Math.max(0,S.boost-dt);S.cool=Math.max(0,S.cool-dt);
  if(S.slowmo>0){S.slowmo-=dt;dt*=.45}
  const before=S.balls.length;
@@ -159,32 +164,53 @@ function menu(){
  g.lineWidth=3;line([0,1,2,3,4,5,6].map(i=>[i%2?198:162,320+i*7]));
  g.strokeStyle=col.red;g.strokeRect(100,386,160,54);text('Play',180,423,28,'center',col.red);
  g.strokeStyle=col.ink;g.strokeRect(100,456,160,44);text('How to play',180,485,20);
- g.strokeStyle=col.green;g.strokeRect(100,516,160,44);text('Momo travels',180,545,20,'center',col.green);
+ g.strokeStyle=col.green;g.strokeRect(100,516,160,44);text(newCard?'New card!':'Momo travels',180,545,20,'center',newCard?col.red:col.green);
  text('Best score: '+best,180,592,18,'center',col.gold);
 }
-const CARD=500;
-function card(){g.strokeStyle=col.red;g.lineWidth=4;g.strokeRect(24,70,312,410);
- text('For you, my friend',180,125,28);
+const CARD=250;
+function card(c){g.strokeStyle=col.red;g.lineWidth=4;g.strokeRect(24,70,312,410);
+ text(c?'From '+c.from:'For you, my friend',180,125,28);
  g.save();g.translate(180,205);g.scale(4,4);face({x:0,y:0,pip:true},'happy');g.restore();
- text('I kept Momo safe',180,300,22);text('for '+Math.floor(S.momoT)+' seconds',180,330,22);
- text('Score '+S.score,180,375,28,'center',col.gold);
- text('You make my days bounce.',180,435,20,'center',col.green);
+ text('I kept Momo safe',180,300,22);text('for '+(c?c.secs:Math.floor(S.momoT))+' seconds',180,330,22);
+ text('Score '+(c?c.score:S.score),180,375,28,'center',col.gold);
+ if(c&&c.treat)text('Treat: '+c.treat,180,408,18,'center',col.red);
+ text(c&&c.note||'You make my days bounce.',180,437,16,'center',col.green);
 }
-function saveCard(){const k=cv.width/W,c=document.createElement('canvas');c.width=324*k;c.height=422*k;
- c.getContext('2d').drawImage(cv,18*k,64*k,324*k,422*k,0,0,c.width,c.height);
- c.toBlob(async b=>{const f=new File([b],'momo-card.png',{type:'image/png'});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
-  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=f.name;a.click()})}
+const GIFTS={shield:['10s shield',()=>S.shield=10],wide:['15s wide spring',()=>S.wide=15],slow:['10s slow arrows',()=>S.slow=10],
+ balls:['2 extra friend balls',()=>S.balls.push({x:130,y:200,vx:30,vy:0},{x:230,y:220,vx:-30,vy:0})],points:['200 bonus points',()=>S.score+=200]};
+let got=null,sending=false,gift=null;
+try{gift=localStorage.getItem('gift')}catch(e){}
+let newCard=false;
+const stamp=c=>JSON.stringify([c.secs,c.score,c.note,c.treat]);
+async function checkCard(){if(!me||state!=='start'||document.hidden)return;
+ try{const c=await rpc('card_get',{p_code:me.code,p_key:me.key});newCard=!!c&&localStorage.getItem('seen')!==stamp(c)}catch(e){}}
+setTimeout(checkCard,500);setInterval(checkCard,30000);
+function openCard(c){newCard=false;try{localStorage.setItem('seen',stamp(c))}catch(e){}const id=c.from+':'+c.secs+':'+c.score;c.fresh=true;
+ try{c.fresh=localStorage.getItem('claimed')!==id;if(c.fresh){localStorage.setItem('claimed',id);}}catch(e){}
+ if(c.fresh){const k=Object.keys(GIFTS);gift=k[Math.random()*k.length|0];c.gift=gift;try{localStorage.setItem('gift',gift)}catch(e){}}
+got=c;fr.hidden=true;state='got'}
+async function sendCard(){if(sending)return;if(!me){travels();return}sending=true;
+ const secs=Math.floor(S.momoT),score=S.score;panel(['Sending your card\u2026']);
+ try{const d=await rpc('state',{p_code:me.code,p_key:me.key});
+  if(!d.friend)await travels();
+  else panel(['Add a message, then pick a treat for '+d.friend+'.'],[['t','Your message (optional)',40]],
+   ['A big hug','Chai on me','Call me soon','A walk together'].map(treat=>[treat,async i=>{
+    await rpc('card_send',{p_code:me.code,p_key:me.key,p_secs:secs,p_score:score,p_note:i.t.value,p_treat:treat});
+    panel(['Card sent to '+d.friend+'!'])}]));
+ }catch(e){panel(['Card not sent. '+e.message],[],[['Try again',sendCard]])}
+ sending=false}
 function draw(){
  const css=getComputedStyle(document.documentElement);
  for(const k of['paper','ink','red','green','gold'])col[k]=css.getPropertyValue('--'+k);
  g.fillStyle=col.paper;g.fillRect(0,0,W,H);
  g.lineCap=g.lineJoin='round';g.lineWidth=3;
  if(state==='start'||state==='help'){menu();return}
+ if(state==='got'){card(got);text(got.fresh?'Gift: '+GIFTS[got.gift][0]:'Gift already collected',180,466,16,'center',col.gold);g.strokeStyle=col.ink;g.strokeRect(100,556,160,44);text('Back',180,585,20);return}
  if(state==='card'){card();g.strokeStyle=col.red;g.strokeRect(100,500,160,44);text('Send card',180,529,20,'center',col.red);g.strokeStyle=col.ink;g.strokeRect(100,556,160,44);text('Back',180,585,20);return}
  g.strokeStyle=col.red;for(const a of S.arrows){if(a.y<0){text('!',Math.max(8,Math.min(W-8,a.x-a.vx*a.y/a.v)),98,22,'center',col.red);continue}g.save();g.translate(a.x,a.y);g.rotate(-Math.atan2(a.vx,a.v));line([[0,-24],[0,0]]);line([[-7,-8],[0,0],[7,-8]]);g.restore()}
  for(const b of S.balls){const scared=!S.shield&&!b.fire&&S.arrows.some(a=>a.y>0&&a.y<b.y&&b.y-a.y<110&&Math.abs(a.x-b.x)<28);
   face(b,scared?'scared':S.sad?'sad':b.happy?'happy':'calm',S.sad?Math.sign(S.sadX-b.x)*1.2:0);
+  if(S.tag)text(S.tag,b.x,b.y+24,12,'center',col.ink);
   if(b.fire){g.strokeStyle=col.red;g.lineWidth=2.5;circle(b.x,b.y,12);const d=b.vy<0?1:-1;for(const x of[-6,0,6])line([[b.x+x,b.y+d*13],[b.x+x*.5,b.y+d*(x?20:26)]])}
   if(S.shield){g.strokeStyle=col.green;g.lineWidth=1.5;circle(b.x,b.y,13)}}
  for(const h of S.home){g.globalAlpha=Math.max(0,1-h.t/1.8);face(h,'happy');g.strokeStyle=col.ink;g.lineWidth=2;line([[h.x+9,h.y],[h.x+15,h.y-7+Math.sin(h.t*14)*4]]);g.globalAlpha=1}
@@ -200,6 +226,7 @@ function draw(){
  if(mult()>1)text('Combo x'+mult(),12,54,18,'left',col.gold);
  if(state==='play'&&S.balls.length>=3){g.strokeStyle=col.gold;g.lineWidth=2;g.strokeRect(242,40,106,32);text('Send +'+bonus(),295,62,16,'center',col.gold)}
  if(S.msgT>0&&state==='play'){text(S.msg,180,200,30);text(S.sub,180,228,17,'center',col.green)}
+ if(teach&&state==='play')text(HINTS[S.hint/6|0]||'',180,490,18,'center',col.green);
  if(state!=='play'){
   g.globalAlpha=.92;g.fillStyle=col.paper;g.fillRect(16,140,328,360);g.globalAlpha=1;
   text(state==='over'?'All balls blasted':'Paused',180,200,32);
@@ -219,7 +246,8 @@ if(state==='play'&&(!e.isPrimary||e.pointerType==='mouse'))boost();
 if(!e.isPrimary)return;if(state!=='play'){if(performance.now()-overAt<700)return;
 const q=cv.getBoundingClientRect(),x=(e.clientX-q.left)*W/q.width,y=(e.clientY-q.top)*H/q.height,hit=(a,b)=>x>100&&x<260&&y>a&&y<b;
 if(state==='help')state='start';
-else if(state==='card'){if(hit(500,544))saveCard();else if(hit(556,600))state='over'}
+else if(state==='card'){if(hit(500,544))setTimeout(sendCard,50);else if(hit(556,600))state='over'}
+else if(state==='got'){if(hit(556,600))state='start'}
 else if(state==='over'&&S.score>=CARD&&hit(336,374))state='card';
 else if(state==='start'){if(hit(386,440))start();else if(hit(456,500))state='help';else if(hit(516,560))setTimeout(travels,50)}
 else if(hit(436,480)){reset();state='start'}else start();
